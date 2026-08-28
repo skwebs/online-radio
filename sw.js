@@ -3,8 +3,12 @@ const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
   "./manifest.json",
+  "./css/style.css",
+  "./js/channels-list.js",
+  "./js/app.js",
+  "./icons/apple-touch-icon.png",
+  "./favicon.ico",
   "https://cdn.jsdelivr.net/npm/hls.js@latest",
-  "https://cdn-icons-png.flaticon.com/512/3075/3075908.png"
 ];
 
 // Install Event - Pre-cache core app shell
