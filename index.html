@@ -143,8 +143,8 @@
       cursor: pointer;
     }
 
-    /* PWA Install Button */
-    .install-btn {
+    /* PWA Action Buttons */
+    .app-action-btn {
       margin-top: 1rem;
       padding: 0.5rem 1rem;
       background: transparent;
@@ -156,11 +156,24 @@
       cursor: pointer;
       display: none;
       transition: all 0.2s ease;
+      width: 100%;
     }
 
-    .install-btn:hover {
+    .app-action-btn:hover {
       background: #f59e0b;
       color: #0f172a;
+    }
+
+    /* CSS Guard: Force hide both buttons whenever running inside any standalone app frame */
+    @media all and (display-mode: standalone),
+    (display-mode: window-controls-overlay),
+    (display-mode: minimal-ui),
+    (display-mode: fullscreen) {
+
+      #installAppBtn,
+      #openAppBtn {
+        display: none !important;
+      }
     }
   </style>
 </head>
@@ -187,178 +200,16 @@
       </div>
     </div>
 
-    <button id="installAppBtn" class="install-btn">📲 Install Radio App</button>
+    <!-- PWA Conditional Buttons -->
+    <button id="installAppBtn" class="app-action-btn">📲 Install Radio App</button>
+    <button id="openAppBtn" class="app-action-btn">🚀 Open in Installed App</button>
 
     <audio id="audioPlayer"></audio>
   </div>
 
-  <script>
-    const STATIONS = [
-      {
-        name: "Vividh Bharati",
-        url: "https://air.pc.cdn.bitgravity.com/air/live/pbaudio001/playlist.m3u8"
-      },
-      {
-        name: "AIR FM Gold (Delhi)",
-        url: "https://airhlspush.pc.cdn.bitgravity.com/httppush/hlspbaudio005/hlspbaudio005_Auto.m3u8"
-      },
-      {
-        name: "AIR FM Rainbow (Delhi)",
-        url: "https://airhlspush.pc.cdn.bitgravity.com/httppush/hlspbaudio238/hlspbaudio23864kbps.m3u8"
-      },
-      {
-        name: "AIR National Channel",
-        url: "https://air.pc.cdn.bitgravity.com/air/live/pbaudio025/playlist.m3u8"
-      }
-    ];
+  <script src="channels-list.js"></script>
+  <script src="app.js"></script>
 
-    const audio = document.getElementById("audioPlayer");
-    const playBtn = document.getElementById("playBtn");
-    const statusBadge = document.getElementById("statusBadge");
-    const volumeSlider = document.getElementById("volumeSlider");
-    const stationDropdown = document.getElementById("stationDropdown");
-    const installAppBtn = document.getElementById("installAppBtn");
-
-    let isPlaying = false;
-    let hlsInstance = null;
-    let currentStationUrl = STATIONS[0].url;
-    let deferredPrompt = null;
-
-    // Populate stations
-    STATIONS.forEach((station) => {
-      const option = document.createElement("option");
-      option.value = station.url;
-      option.textContent = station.name;
-      stationDropdown.appendChild(option);
-    });
-
-    function setStatus(text, type = "") {
-      statusBadge.textContent = text;
-      statusBadge.className = "status";
-      if (type) statusBadge.classList.add(type);
-    }
-
-    function jumpToLiveEdge() {
-      if (hlsInstance && hlsInstance.liveSyncPosition) {
-        audio.currentTime = hlsInstance.liveSyncPosition;
-      } else if (audio.seekable && audio.seekable.length > 0) {
-        audio.currentTime = audio.seekable.end(audio.seekable.length - 1);
-      }
-    }
-
-    function loadSource(url) {
-      currentStationUrl = url;
-
-      if (Hls.isSupported()) {
-        if (hlsInstance) {
-          hlsInstance.destroy();
-        }
-        hlsInstance = new Hls({
-          liveSyncDurationCount: 3,
-          liveMaxLatencyDurationCount: 6
-        });
-        hlsInstance.loadSource(url);
-        hlsInstance.attachMedia(audio);
-
-        hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
-          if (isPlaying) {
-            jumpToLiveEdge();
-            audio.play().catch(console.error);
-          }
-        });
-
-        hlsInstance.on(Hls.Events.ERROR, (event, data) => {
-          if (data.fatal) {
-            setStatus("Stream Error");
-          }
-        });
-      } else if (audio.canPlayType("application/vnd.apple.mpegurl")) {
-        audio.src = url;
-        if (isPlaying) {
-          audio.play().catch(console.error);
-        }
-      }
-    }
-
-    playBtn.addEventListener("click", () => {
-      if (!isPlaying) {
-        setStatus("Connecting...", "buffering");
-
-        if (!hlsInstance && !audio.src) {
-          loadSource(currentStationUrl);
-        } else {
-          jumpToLiveEdge();
-        }
-
-        audio.play()
-          .then(() => {
-            isPlaying = true;
-            playBtn.textContent = "⏸";
-            setStatus("LIVE", "live");
-          })
-          .catch((err) => {
-            console.error("Playback failed:", err);
-            loadSource(currentStationUrl);
-            audio.play().catch(console.error);
-          });
-      } else {
-        audio.pause();
-        isPlaying = false;
-        playBtn.textContent = "▶";
-        setStatus("Paused");
-      }
-    });
-
-    stationDropdown.addEventListener("change", (e) => {
-      const newUrl = e.target.value;
-      if (isPlaying) {
-        setStatus("Switching...", "buffering");
-      }
-      loadSource(newUrl);
-    });
-
-    volumeSlider.addEventListener("input", (e) => {
-      audio.volume = e.target.value;
-    });
-
-    // ----------------------------------------------------
-    // PWA Service Worker Registration & Install Trigger
-    // ----------------------------------------------------
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker
-          .register("./sw.js")
-          .then((reg) => console.log("SW registered:", reg.scope))
-          .catch((err) => console.error("SW registration failed:", err));
-      });
-    }
-
-    // ----------------------------------------------------
-    // install app button show
-    window.addEventListener("beforeinstallprompt", (e) => {
-      e.preventDefault();
-      deferredPrompt = e;
-      installAppBtn.style.display = "inline-block";
-    });
-
-    // install app button click event
-    installAppBtn.addEventListener("click", async () => {
-      if (deferredPrompt) {
-        deferredPrompt.prompt();
-        const { outcome } = await deferredPrompt.userChoice;
-        if (outcome === "accepted") {
-          installAppBtn.style.display = "none";
-        }
-        deferredPrompt = null;
-      }
-    });
-
-    // install app button hide
-    window.addEventListener("appinstalled", () => {
-      installAppBtn.style.display = "none";
-      deferredPrompt = null;
-    });
-  </script>
 </body>
 
 </html>

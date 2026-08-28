@@ -1,12 +1,13 @@
-const CACHE_NAME = "air-player-v1";
+const CACHE_NAME = "air-radio-v1";
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
   "./manifest.json",
-  "https://cdn.jsdelivr.net/npm/hls.js@latest"
+  "https://cdn.jsdelivr.net/npm/hls.js@latest",
+  "https://cdn-icons-png.flaticon.com/512/3075/3075908.png"
 ];
 
-// Install Event: Cache app shell assets
+// Install Event - Pre-cache core app shell
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
@@ -16,7 +17,7 @@ self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
 
-// Activate Event: Cleanup stale caches
+// Activate Event - Clean up old caches
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
@@ -32,18 +33,43 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
-// Fetch Event: Bypass caching for .m3u8 and live .ts stream chunks
+// Fetch Event - Handle protocol parameters & network fallbacks
 self.addEventListener("fetch", (event) => {
-  const url = event.request.url;
+  const url = new URL(event.request.url);
 
-  // Never cache live streaming audio segments or manifests
-  if (url.includes(".m3u8") || url.includes(".ts") || url.includes("bitgravity.com")) {
-    event.respondWith(fetch(event.request));
+  // 1. DO NOT cache or intercept live streaming segments (.m3u8, .ts, .aac)
+  if (url.pathname.endsWith(".m3u8") || url.pathname.endsWith(".ts") || url.pathname.endsWith(".aac")) {
+    return; // Let browser handle live media stream directly over network
+  }
+
+  // 2. Handle navigation requests (including ?custom_protocol=... or ?source=pwa)
+  if (event.request.mode === "navigate") {
+    event.respondWith(
+      fetch(event.request).catch(async () => {
+        // Fallback to cached index.html if offline or navigation fails
+        const cache = await caches.open(CACHE_NAME);
+        const cachedResponse = await cache.match("./index.html") || await cache.match("./");
+        return cachedResponse;
+      })
+    );
     return;
   }
 
-  // Network-first with Cache fallback for app assets
+  // 3. Cache-first strategy for static assets, with ignoreSearch enabled
   event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request))
+    caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
+      if (cachedResponse) {
+        return cachedResponse;
+      }
+      // If not in cache, fetch from network and catch network errors
+      return fetch(event.request).catch((err) => {
+        console.warn("Network request failed for:", event.request.url, err);
+        // Always return a valid Response or error Response, never undefined
+        return new Response("Network error occurred", {
+          status: 408,
+          headers: { "Content-Type": "text/plain" }
+        });
+      });
+    })
   );
 });
